@@ -1,0 +1,15 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+.venv
+__pycache__
+*.pyc
+*.pyo
+.python-version
+celerybeat-schedule*
+*.key
+Dockerfile
+.dockerignore
+README.md

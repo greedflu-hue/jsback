@@ -1,0 +1,110 @@
+// Source: schema.dbml `daily_sales_entries` + `monthly_targets` +
+// `Enum sales_category` + `Enum ad_channel_code`.
+
+enum SalesCategory {
+  basket
+  official_live
+  affiliate_live
+  ads
+  // Total GMV a sheet states for a platform minus what its basket/live
+  // columns add up to (can be negative) — keeps GMV equal to the typed
+  // total when the breakdown columns are incomplete.
+  unallocated
+
+  @@map("sales_category")
+}
+
+// Canonical mapping confirmed against real files for 5/7 brands; EQQ's 3
+// ad-product names still unconfirmed — see schema.dbml note.
+enum AdChannelCode {
+  meta_cpas
+  meta_awareness
+  shopee_total
+  shopee_cpc
+  shopee_search_brand
+  shopee_live
+  lazada_ads
+  tiktok_total
+  tiktok_awareness
+  tiktok_gmv_max
+  tiktok_live_gmv_max
+  // The part of a platform's "Total Result" that its per-channel columns
+  // don't explain (all of it when a sheet only fills in the total). Not a
+  // real channel — keeps the platform's ads spend whole.
+  shopee_other
+  tiktok_other
+
+  @@map("ad_channel_code")
+}
+
+// mktBudgetPlanned is one combined figure across every channel, not
+// KOL-only — confirmed 2026-10-01 (was the one open question blocking
+// this table entirely, see jsw-sales-ops/docs/BACKEND_PLAN.md "วันที่ 8" in
+// jsw-sales-ops). No schema split needed.
+model MonthlyTarget {
+  id               BigInt    @id @default(autoincrement())
+  brandId          Int       @map("brand_id")
+  periodMonth      DateTime  @map("period_month") @db.Date
+  revenueTarget    Decimal   @map("revenue_target")
+  kolCountTarget   Int?      @map("kol_count_target")
+  mktBudgetPlanned Decimal?  @map("mkt_budget_planned")
+  createdBy        String?   @map("created_by") @db.Uuid
+  createdAt        DateTime? @map("created_at") @db.Timestamptz(6)
+  updatedBy        String?   @map("updated_by") @db.Uuid
+  updatedAt        DateTime? @map("updated_at") @db.Timestamptz(6)
+  // Soft delete, same convention as promotion_campaigns — a mis-click on
+  // Delete shouldn't lose the row for good.
+  isDeleted        Boolean   @default(false) @map("is_deleted")
+
+  brand   Brand @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  creator User? @relation("MonthlyTargetCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  updater User? @relation("MonthlyTargetUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  // Prisma can't express the `WHERE is_deleted = false` partial index this
+  // actually needs — @@unique below generates a full-table one. Without
+  // the partial clause, soft-deleting a row (Delete in the UI) leaves it
+  // occupying this (brand, month) slot forever, so a legitimate new entry
+  // for that same brand+month 409s even though it doesn't show up
+  // anywhere (confirmed live 2026-10-01). The migration this generates
+  // must be hand-edited to add `WHERE is_deleted = false` — see this
+  // table's own migration for the fix; don't let a future
+  // `prisma migrate dev` regenerate over it without re-adding the clause.
+  @@unique([brandId, periodMonth])
+  @@map("monthly_targets")
+}
+
+// Long format: 1 row = 1 day + 1 platform + 1 category (+ 1 ad_channel if
+// category=ads). ROAS/CPV computed live at query time, never stored.
+model DailySalesEntry {
+  id               BigInt         @id @default(autoincrement())
+  brandId          Int            @map("brand_id")
+  entryDate        DateTime       @map("entry_date") @db.Date
+  platform         PlatformCode
+  category         SalesCategory
+  adChannel        AdChannelCode? @map("ad_channel")
+  revenue          Decimal?
+  expense          Decimal?
+  impressionsViews BigInt?        @map("impressions_views")
+  campaignPeriod   String?        @map("campaign_period")
+  note             String?
+  enteredBy        String?        @map("entered_by") @db.Uuid
+  createdAt        DateTime?      @map("created_at") @db.Timestamptz(6)
+  updatedBy        String?        @map("updated_by") @db.Uuid
+  updatedAt        DateTime?      @map("updated_at") @db.Timestamptz(6)
+  isDeleted        Boolean        @default(false) @map("is_deleted")
+
+  brand   Brand @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  enterer User? @relation("DailySalesEntryEnteredBy", fields: [enteredBy], references: [id], onDelete: Restrict)
+  updater User? @relation("DailySalesEntryUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  // schema.prisma can't express `NULLS NOT DISTINCT` or a partial
+  // `WHERE is_deleted = false` clause on this index — both are required
+  // per schema.dbml's note on this table (soft-deleted rows must not block
+  // re-entry of the same brand/date/platform/category/ad_channel). Hand-edit
+  // the migration SQL `prisma migrate dev` generates for this index to add
+  // both. Also hand-add the 2 CHECK constraints from that same note
+  // (ad_channel required iff category=ads; platform must match ad_channel
+  // prefix) — no schema.prisma equivalent for either.
+  @@unique([brandId, entryDate, platform, category, adChannel])
+  @@map("daily_sales_entries")
+}

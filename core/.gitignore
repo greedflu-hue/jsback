@@ -1,0 +1,25 @@
+# compiled output
+dist/
+node_modules/
+*.tsbuildinfo
+
+# Logs
+*.log
+
+# dotenv environment variable files
+.env
+.env.dev
+.env.local
+
+# Generated Prisma client + compiled prisma.config
+/src/generated/
+/prisma.config.js
+/prisma.config.js.map
+/prisma.config.d.ts
+
+# Local-only planning/reference notes — kept on disk, deliberately not
+# pushed to the shared repo (same convention as jsw-kol-backend/core).
+/docs
+
+# Local-only sample brand workbooks for testing the Excel import
+/source_data/

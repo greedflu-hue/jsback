@@ -1,0 +1,74 @@
+enum KalodataSyncStatus {
+  ok
+  error
+
+  @@map("kalodata_sync_status")
+}
+
+model KalodataTrackedCreator {
+  resolvedRange String? @map("resolved_range")
+  publishedRunId String? @map("published_run_id") @db.Uuid
+  avatar KalodataAvatar?
+  revision     Int                @default(0)
+  id           String             @id @default(uuid()) @db.Uuid
+  creatorId    String             @unique @map("creator_id")
+  region       String
+  language     String
+  currency     String
+  dateRange    String             @map("date_range")
+  data         Json               @db.JsonB
+  lastSyncedAt DateTime           @map("last_synced_at") @db.Timestamptz(6)
+  syncStatus   KalodataSyncStatus @default(ok) @map("sync_status")
+
+  @@map("kalodata_tracked_creators")
+}
+
+model KalodataSettings {
+  id Int @id @default(1)
+  dateRange String @default("last7Day") @map("date_range")
+  revision Int @default(0)
+  activeRunId String? @map("active_run_id") @db.Uuid
+  publishedRunId String? @map("published_run_id") @db.Uuid
+  @@map("kalodata_settings")
+}
+
+model KalodataSyncRun {
+  id String @id @default(uuid()) @db.Uuid
+  dailyKey String? @unique @map("daily_key")
+  kind String
+  status String @default("running")
+  dateRange String @map("date_range")
+  resolvedRange String @map("resolved_range")
+  revision Int
+  total Int
+  succeeded Int @default(0)
+  failed Int @default(0)
+  error String?
+  startedAt DateTime @default(now()) @map("started_at") @db.Timestamptz(6)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(6)
+  items KalodataSyncItem[]
+  @@map("kalodata_sync_runs")
+}
+
+model KalodataSyncItem {
+  runId String @map("run_id") @db.Uuid
+  creatorId String @map("creator_id") @db.Uuid
+  tiktokId String @map("tiktok_id")
+  revision Int
+  status String @default("pending")
+  data Json? @db.JsonB
+  fetchedAt DateTime? @map("fetched_at") @db.Timestamptz(6)
+  run KalodataSyncRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  @@id([runId, creatorId])
+  @@map("kalodata_sync_items")
+}
+
+model KalodataAvatar {
+  creatorId String @id @map("creator_id") @db.Uuid
+  bytes Bytes
+  mimeType String @map("mime_type")
+  etag String
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  creator KalodataTrackedCreator @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  @@map("kalodata_avatars")
+}

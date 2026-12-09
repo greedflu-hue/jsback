@@ -1,0 +1,14 @@
+// Generator/datasource only — models live in prisma/models/*.schema.prisma,
+// one file per domain, mirroring jsw-kol-backend/core's convention.
+// Source of truth for field/constraint decisions: schema.dbml and
+// System_Design_Reference.md (currently at ~/Downloads/เอาใหม่ๆ/).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}

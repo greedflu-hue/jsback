@@ -1,0 +1,47 @@
+# .env.dev (gitignored, not ./.env) is the compose-specific env — it
+# points DB/RabbitMQ at host.docker.internal and auth<->core calls at
+# each other's container name, neither of which ./.env's host-dev values
+# would resolve to inside a container.
+services:
+  auth:
+    build: ./auth
+    container_name: jsw-dashboard-auth
+    env_file: ./auth/.env.dev
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./auth/oidc.key:/app/oidc.key
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # auth/'s transactional outbox (see auth/README.md Events) — without
+  # these two, User saves queue up in outbox_events and never reach
+  # RabbitMQ. Same image/env as `auth`, different command.
+  auth-worker:
+    build: ./auth
+    container_name: jsw-dashboard-auth-worker
+    env_file: ./auth/.env.dev
+    command: celery -A auth worker --loglevel=info
+    volumes:
+      - ./auth/oidc.key:/app/oidc.key
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  auth-beat:
+    build: ./auth
+    container_name: jsw-dashboard-auth-beat
+    env_file: ./auth/.env.dev
+    command: celery -A auth beat --loglevel=info
+    volumes:
+      - ./auth/oidc.key:/app/oidc.key
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  core:
+    build: ./core
+    container_name: jsw-dashboard-core
+    env_file: ./core/.env.dev
+    ports:
+      - "4000:4000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

@@ -1,0 +1,67 @@
+// Source: schema.dbml `brands` + `brand_platforms` + `Enum platform_code`.
+
+enum PlatformCode {
+  shopee
+  lazada
+  tiktok
+  offline
+  meta
+  thaimart
+  // Dinto's Official Live Report has no Platform column at all (unlike
+  // RDL/BOH/Shugar) — used as a placeholder so those rows can still be
+  // imported, since platform is NOT NULL and part of the unique key.
+  unknown
+
+  @@map("platform_code")
+}
+
+// status ('setup' vs 'active') is computed live from launchDate vs today —
+// deliberately not stored, see schema.dbml note (EQQ launch-date bug).
+model Brand {
+  id         Int       @id @default(autoincrement())
+  code       String    @unique
+  name       String
+  launchDate DateTime? @map("launch_date") @db.Date
+  isArchived Boolean   @default(false) @map("is_archived")
+  createdAt  DateTime? @map("created_at") @db.Timestamptz(6)
+
+  // Substrings (case-insensitive) matched against an uploaded file's name,
+  // falling back to its sheet names, to identify which brand it belongs
+  // to (see importer/brand-detect.util.ts), so a new brand doesn't need a
+  // code change. Empty for a brand not yet wired into the importer.
+  aliases String[] @default([])
+
+  // Per-table sheet-name mapping for the importer. Keyed by table
+  // (daily_sales/content_posts/creators/kol_performance/live_official/
+  // live_affiliate_paid/live_affiliate_unpaid); each value is either the
+  // real sheet name in this brand's workbook, or the literal string
+  // "not_used" if this brand has no data for that table at all. Sheet
+  // names not appearing as a value anywhere in here are "unknown" to the
+  // importer and prompt a human to map them once — see importer.service.ts.
+  sheetMap Json? @map("sheet_map")
+
+  brandPlatforms        BrandPlatform[]
+  monthlyTargets        MonthlyTarget[]
+  dailySalesEntries     DailySalesEntry[]
+  officialLiveSessions  OfficialLiveSession[]
+  affiliateLiveSessions AffiliateLiveSession[]
+  contentPosts          ContentPost[]
+  creatorBrandCampaigns CreatorBrandCampaign[]
+  promotionCampaigns    PromotionCampaign[]
+  audienceInsights      AudienceInsight[]
+
+  @@map("brands")
+}
+
+// Determines which fields the Daily Sales form renders per brand — see
+// schema.dbml note on the sales-platform vs ads-only-platform (meta) split.
+model BrandPlatform {
+  brandId  Int          @map("brand_id")
+  platform PlatformCode
+  isActive Boolean      @default(true) @map("is_active")
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Restrict)
+
+  @@id([brandId, platform])
+  @@map("brand_platforms")
+}

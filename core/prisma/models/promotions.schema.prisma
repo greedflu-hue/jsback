@@ -1,0 +1,60 @@
+// Source: schema.dbml `promotion_campaigns` (absorbed the old
+// daily_promotions table — see note there). Several fields still 🔴 OPEN
+// in System_Design_Reference.md (voucherCode not backed by real data) —
+// confirm with the team before building the form around these.
+//
+// promoDate as a range (2026-09-11): resolved — added promoDateEnd below.
+// "Promotion of the Day" (list()'s real requirement, see
+// jsw-sales-ops/docs/BACKEND_PLAN.md "วันที่ 8") queries `promo_date <= today` (a
+// multi-day promo needs to keep showing up on every day it's still
+// running, not just the day it was entered). campaignPeriod stays
+// unused/unexposed — it's a free-text label, not a real range, so it
+// can't drive that query; promoDateEnd is the field that actually does.
+//
+// status (2026-09-16): dropped — the design doc's original meaning for it
+// was never confirmed (had no agreed values, didn't match the
+// Active/Scheduled/Ended Figma mockup, real Laka data just had stray
+// 0/1s), and nothing ever wrote to it. `isDeleted` (2026-09-09) is what
+// actually cancels a promo now — the design doc had called that a
+// stopgap until `status` shipped, but with `status` gone there's nothing
+// left to migrate to; soft-delete is just how cancellation works here.
+model PromotionCampaign {
+  id               BigInt        @id @default(autoincrement())
+  brandId          Int           @map("brand_id")
+  platform         PlatformCode?
+  campaignName     String        @map("campaign_name")
+  campaignPeriod   String?       @map("campaign_period")
+  promoDate        DateTime?     @map("promo_date") @db.Date
+  // Nullable — a single-day promo just leaves this unset; list()'s
+  // range check (see model comment) treats a null end the same as a
+  // same-day promo.
+  promoDateEnd     DateTime?     @map("promo_date_end") @db.Date
+  timeSlot         String?       @map("time_slot")
+  promoType        String?       @map("promo_type")
+  minSpend         Decimal?      @map("min_spend")
+  discountDetail   String?       @map("discount_detail")
+  maxCap           Decimal?      @map("max_cap")
+  qty              Int?
+  details          String?
+  voucherCode      String?       @map("voucher_code")
+  estBudget        Decimal?      @map("est_budget")
+  totalGmv         Decimal?      @map("total_gmv")
+  totalUsed        Decimal?      @map("total_used")
+  totalDiscountAmt Decimal?      @map("total_discount_amt")
+  totalOrders      Int?          @map("total_orders")
+  // Free-text note entered alongside results (e.g. "extended 2 days due
+  // to high demand") — distinct from `details`, which is set at creation
+  // time. Both are real columns; the frontend shows whichever is set.
+  remarks          String?
+  isDeleted        Boolean       @default(false) @map("is_deleted")
+  enteredBy        String?       @map("entered_by") @db.Uuid
+  createdAt        DateTime?     @map("created_at") @db.Timestamptz(6)
+  updatedBy        String?       @map("updated_by") @db.Uuid
+  updatedAt        DateTime?     @map("updated_at") @db.Timestamptz(6)
+
+  brand   Brand @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  enterer User? @relation("PromotionCampaignEnteredBy", fields: [enteredBy], references: [id], onDelete: Restrict)
+  updater User? @relation("PromotionCampaignUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  @@map("promotion_campaigns")
+}

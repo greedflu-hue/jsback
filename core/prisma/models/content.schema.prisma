@@ -1,0 +1,73 @@
+// Source: schema.dbml `content_posts` + `Enum content_type` +
+// `Enum content_platform_code`.
+
+enum ContentType {
+  video
+  post
+
+  @@map("content_type")
+}
+
+// Deliberately a separate enum from PlatformCode (ecommerce platforms) —
+// content is posted on IG/Facebook/X/Thread, not shopee/lazada/tiktok as
+// sales channels. Confirmed against real files across all 7 brands.
+enum ContentPlatformCode {
+  ig_facebook
+  tiktok_reels
+  x
+  thread
+
+  @@map("content_platform_code")
+}
+
+// Results filled in 2 rounds: immediate, then a 30-day round unlocked once
+// today - postDate >= 30 (see results30dAt). Engagement = COALESCE-summed
+// live from likes/comments/saves/shares, never stored.
+model ContentPost {
+  id            BigInt               @id @default(autoincrement())
+  brandId       Int                  @map("brand_id")
+  postDate      DateTime             @map("post_date") @db.Date
+  campaign      String?
+  contentName   String?              @map("content_name")
+  // Nullable for the same reason postLink is: a planned post can have its
+  // Format cell left blank in the sheet (not yet decided, or just not
+  // filled in), and that shouldn't block the rest of the row from
+  // importing — it gets filled in on a later re-upload once Format is set.
+  contentType   ContentType?         @map("content_type")
+  contentPillar String?              @map("content_pillar")
+  format        String?
+  platform      ContentPlatformCode?
+  postLink      String?              @map("post_link")
+  // Only meaningful (and only used to match a row across daily
+  // re-imports) while postLink is still empty — a planned post hasn't
+  // been posted yet, so there's no real-world identity to key on besides
+  // "this cell in this file." Once it has a link, postLink itself is the
+  // identity again and these go along for the ride but aren't consulted.
+  sourceFile    String?              @map("source_file")
+  sourceRow     Int?                 @map("source_row")
+  status        String?
+  remarks       String?
+  hasAds        Boolean              @default(false) @map("has_ads")
+  views         BigInt?
+  likes         Int?
+  comments      Int?
+  saves         Int?
+  shares        Int?
+  views30d      BigInt?              @map("views_30d")
+  likes30d      Int?                 @map("likes_30d")
+  comments30d   Int?                 @map("comments_30d")
+  saves30d      Int?                 @map("saves_30d")
+  shares30d     Int?                 @map("shares_30d")
+  results30dAt  DateTime?            @map("results_30d_at") @db.Timestamptz(6)
+  enteredBy     String?              @map("entered_by") @db.Uuid
+  createdAt     DateTime?            @map("created_at") @db.Timestamptz(6)
+  updatedBy     String?              @map("updated_by") @db.Uuid
+  updatedAt     DateTime?            @map("updated_at") @db.Timestamptz(6)
+  isDeleted     Boolean              @default(false) @map("is_deleted")
+
+  brand   Brand @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  enterer User? @relation("ContentPostEnteredBy", fields: [enteredBy], references: [id], onDelete: Restrict)
+  updater User? @relation("ContentPostUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  @@map("content_posts")
+}

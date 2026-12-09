@@ -1,0 +1,11 @@
+.env
+.env.dev
+.env.local
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+*.key
+celerybeat-schedule*

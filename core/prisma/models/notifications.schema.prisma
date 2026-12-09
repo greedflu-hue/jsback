@@ -1,0 +1,60 @@
+// Source: schema.dbml `notifications` + `notification_deliveries` +
+// `Enum notification_channel` + `Enum delivery_status`.
+
+enum NotificationChannel {
+  in_app
+  email
+
+  @@map("notification_channel")
+}
+
+enum DeliveryStatus {
+  pending
+  sent
+  failed
+
+  @@map("delivery_status")
+}
+
+// Generic on purpose (type as free text, relatedTable/relatedId
+// polymorphic without a real FK) so future notification types don't need
+// schema changes. Only "type" in use today: live_reminder_60/30/5, written
+// by the live-reminder worker (see core/src/worker/live-reminder.worker.ts)
+// — it polls official_live_sessions every minute and upserts by dedupeKey.
+model Notification {
+  id           BigInt   @id @default(autoincrement())
+  type         String
+  title        String
+  body         String?
+  relatedTable String?  @map("related_table")
+  relatedId    String?  @map("related_id")
+  dedupeKey    String   @unique @map("dedupe_key")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  deliveries NotificationDelivery[]
+
+  @@index([relatedTable, relatedId])
+  @@map("notifications")
+}
+
+// Separate from Notification because 1 event fans out to every active
+// user x both channels (in_app, email) — split per user x channel so
+// read/unread (in_app) and sent/failed (email) track independently, same
+// normalization principle as daily_sales_entries' long format.
+model NotificationDelivery {
+  id             BigInt              @id @default(autoincrement())
+  notificationId BigInt              @map("notification_id")
+  userId         String              @map("user_id") @db.Uuid
+  channel        NotificationChannel
+  status         DeliveryStatus      @default(pending)
+  sentAt         DateTime?           @map("sent_at") @db.Timestamptz(6)
+  readAt         DateTime?           @map("read_at") @db.Timestamptz(6)
+  errorMessage   String?             @map("error_message")
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, channel, readAt])
+  @@index([notificationId])
+  @@map("notification_deliveries")
+}

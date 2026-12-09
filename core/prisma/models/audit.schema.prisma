@@ -1,0 +1,31 @@
+// Source: schema.dbml `audit_log` + `Enum audit_action`. Field-level
+// change history, written from the application layer (or a DB trigger —
+// not yet decided) on every insert/update/delete of the mutable tables
+// listed in schema.dbml's note. Deliberately not surfaced in the UI — the
+// UI only shows "Last updated by / at" pulled directly from each table's
+// own updatedBy/updatedAt columns.
+enum AuditAction {
+  insert
+  update
+  delete
+
+  @@map("audit_action")
+}
+
+model AuditLog {
+  id        BigInt      @id @default(autoincrement())
+  tableName String      @map("table_name")
+  recordId  String      @map("record_id")
+  action    AuditAction
+  fieldName String?     @map("field_name")
+  oldValue  String?     @map("old_value")
+  newValue  String?     @map("new_value")
+  changedBy String      @map("changed_by") @db.Uuid
+  changedAt DateTime    @default(now()) @map("changed_at") @db.Timestamptz(6)
+
+  changer User @relation("AuditLogChangedBy", fields: [changedBy], references: [id], onDelete: Restrict)
+
+  @@index([tableName, recordId, changedAt])
+  @@index([changedBy])
+  @@map("audit_log")
+}

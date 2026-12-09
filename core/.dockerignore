@@ -1,0 +1,13 @@
+.git
+.gitignore
+node_modules
+dist
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+src/generated
+docs
+source_data
+Dockerfile
+.dockerignore

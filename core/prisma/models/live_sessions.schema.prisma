@@ -1,0 +1,130 @@
+// Source: schema.dbml `official_live_sessions` + `affiliate_live_sessions`
+// + `Enum live_status`.
+
+enum LiveStatus {
+  scheduled
+  completed
+  cancelled
+
+  @@map("live_status")
+}
+
+// 2-phase: reserve the slot (status=scheduled) -> fill results in the same
+// row (status=completed). started_at/ended_at are full timestamptz (not
+// just time) — a real bug in the old RDL sheet had a live crossing
+// midnight recorded on the wrong day otherwise.
+//
+// startedAt/endedAt are nullable (2026-09-15) — a slot can be booked
+// (MC assigned, status=scheduled) before the actual time is filled in on
+// the sheet; entryDate is the one field that's always known, carried
+// separately so the booking isn't invisible just because the time isn't
+// set yet. A no-time row is never matched against a previous upload (see
+// upsertOfficialLive) — it's always inserted fresh, and the existing
+// preview/commit reconciliation feature is what cleans up the stale
+// placeholder it leaves behind once either the time gets filled in or
+// staff confirm the row is really gone.
+model OfficialLiveSession {
+  id                 BigInt       @id @default(autoincrement())
+  brandId            Int          @map("brand_id")
+  platform           PlatformCode
+  campaign           String?
+  entryDate          DateTime     @map("entry_date") @db.Date
+  startedAt          DateTime?    @map("started_at") @db.Timestamptz(6)
+  endedAt            DateTime?    @map("ended_at") @db.Timestamptz(6)
+  mcName             String?      @map("mc_name")
+  mcCost             Decimal?     @map("mc_cost")
+  status             LiveStatus
+  revenue            Decimal?
+  viewers            Int?
+  avgViewDurationSec Int?         @map("avg_view_duration_sec")
+  commentRate        Decimal?     @map("comment_rate")
+  tapThroughRate     Decimal?     @map("tap_through_rate")
+  // The sheet's "Tap-through rate (via LIVE preview)" column; tapThroughRate is
+  // the plain "Tap-through rate" one.
+  tapThroughRatePreview Decimal? @map("tap_through_rate_preview")
+  orderRate          Decimal?     @map("order_rate")
+  remarks            String?
+  enteredBy          String?      @map("entered_by") @db.Uuid
+  createdAt          DateTime?    @map("created_at") @db.Timestamptz(6)
+  updatedBy          String?      @map("updated_by") @db.Uuid
+  updatedAt          DateTime?    @map("updated_at") @db.Timestamptz(6)
+  isDeleted          Boolean      @default(false) @map("is_deleted")
+  // 0, 1, 2... among sessions on the same platform that start at the same
+  // time (two rooms live at once), in the order they appear in the sheet —
+  // without it the second one would overwrite the first.
+  slot               Int          @default(0)
+
+  brand   Brand @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  enterer User? @relation("OfficialLiveSessionEnteredBy", fields: [enteredBy], references: [id], onDelete: Restrict)
+  updater User? @relation("OfficialLiveSessionUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  // Hand-add CHECK (status != 'cancelled' OR remarks IS NOT NULL) to the
+  // generated migration — same constraint as affiliate_live_sessions,
+  // shares the live_status enum. No schema.prisma equivalent.
+  //
+  // schema.prisma can't express a partial `WHERE is_deleted = false AND
+  // started_at IS NOT NULL` clause on this index — the is_deleted part is
+  // so a soft-deleted row doesn't block re-entry of the same
+  // brand/platform/started_at (same reasoning as daily_sales_entries —
+  // see that model's note); the started_at part is so this constraint
+  // never applies to a no-time placeholder row (see the model's own
+  // comment above) — without it, two different no-time bookings for the
+  // same brand+platform would collide with each other on nothing but
+  // both having started_at = null. Hand-edit the migration SQL `prisma
+  // migrate dev` generates for this index to add both.
+  @@unique([brandId, platform, startedAt, slot])
+  @@map("official_live_sessions")
+}
+
+// Structurally near-identical to official_live_sessions; differs by
+// isPaid + creatorId (this is a creator's own live, not the brand's).
+model AffiliateLiveSession {
+  id                 BigInt       @id @default(autoincrement())
+  brandId            Int          @map("brand_id")
+  creatorId          Int?         @map("creator_id")
+  platform           PlatformCode
+  campaign           String?
+  entryDate          DateTime     @map("entry_date") @db.Date
+  startedAt          DateTime?    @map("started_at") @db.Timestamptz(6)
+  endedAt            DateTime?    @map("ended_at") @db.Timestamptz(6)
+  isPaid             Boolean      @map("is_paid")
+  cost               Decimal?
+  status             LiveStatus
+  revenue            Decimal?
+  viewers            Int?
+  avgViewDurationSec Int?         @map("avg_view_duration_sec")
+  commentRate        Decimal?     @map("comment_rate")
+  tapThroughRate     Decimal?     @map("tap_through_rate")
+  orderRate          Decimal?     @map("order_rate")
+  remarks            String?
+  enteredBy          String?      @map("entered_by") @db.Uuid
+  createdAt          DateTime?    @map("created_at") @db.Timestamptz(6)
+  updatedBy          String?      @map("updated_by") @db.Uuid
+  updatedAt          DateTime?    @map("updated_at") @db.Timestamptz(6)
+  isDeleted          Boolean      @default(false) @map("is_deleted")
+
+  brand   Brand    @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  creator Creator? @relation(fields: [creatorId], references: [id], onDelete: Restrict)
+  enterer User?    @relation("AffiliateLiveSessionEnteredBy", fields: [enteredBy], references: [id], onDelete: Restrict)
+  updater User?    @relation("AffiliateLiveSessionUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  // Same hand-added CHECK as official_live_sessions — see note above.
+  //
+  // schema.prisma can't express `NULLS NOT DISTINCT` or a partial
+  // `WHERE is_deleted = false AND started_at IS NOT NULL` clause on this
+  // index — NULLS NOT DISTINCT because creatorId is nullable (same
+  // reasoning as daily_sales_entries' adChannel), the is_deleted part so a
+  // soft-deleted row doesn't block re-entry of the same identity, and the
+  // started_at part so this constraint never applies to a no-time
+  // placeholder row (see OfficialLiveSession's comment on the same
+  // pattern — here it matters even more, since creatorId is ALSO commonly
+  // null whenever the MC name doesn't resolve to a known creator, so two
+  // different no-time bookings could otherwise collide on creatorId AND
+  // started_at both being null at once). Hand-edit the migration SQL
+  // `prisma migrate dev` generates for this index to add all three.
+  // is_paid is part of the identity: the Paid and Unpaid-but-SPC sheets
+  // are separate datasets, and the same creator/platform/start time in
+  // both must stay two rows instead of one overwriting the other.
+  @@unique([brandId, creatorId, platform, startedAt, isPaid])
+  @@map("affiliate_live_sessions")
+}

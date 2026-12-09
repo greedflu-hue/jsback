@@ -1,0 +1,21 @@
+// Source: schema.dbml `audience_insights`. Lowest implementation priority
+// — no source data in the original Excel files at all.
+model AudienceInsight {
+  id              BigInt    @id @default(autoincrement())
+  brandId         Int       @map("brand_id")
+  periodMonth     DateTime  @map("period_month") @db.Date
+  genderBreakdown Json?     @map("gender_breakdown")
+  ageBreakdown    Json?     @map("age_breakdown")
+  geoBreakdown    Json?     @map("geo_breakdown")
+  enteredBy       String?   @map("entered_by") @db.Uuid
+  createdAt       DateTime? @map("created_at") @db.Timestamptz(6)
+  updatedBy       String?   @map("updated_by") @db.Uuid
+  updatedAt       DateTime? @map("updated_at") @db.Timestamptz(6)
+
+  brand   Brand @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  enterer User? @relation("AudienceInsightEnteredBy", fields: [enteredBy], references: [id], onDelete: Restrict)
+  updater User? @relation("AudienceInsightUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  @@unique([brandId, periodMonth])
+  @@map("audience_insights")
+}

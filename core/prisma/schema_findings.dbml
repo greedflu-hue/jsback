@@ -1,0 +1,353 @@
+// =====================================================================
+// JSW Sales Ops — ER Diagram
+// วางทั้งไฟล์ลงใน https://dbdiagram.io/d เพื่อดูแผนภาพความสัมพันธ์
+// =====================================================================
+
+Table users {
+  id uuid [pk]
+  email text [unique, not null]
+  full_name text [not null]
+  role user_role [not null]
+  is_active boolean [not null, default: true]
+  created_at timestamptz
+  Note: 'ไม่ผูก brand โดยตั้งใจ — เลือก brand จาก dropdown ตอนกรอกแต่ละครั้ง'
+}
+
+Table brands {
+  id serial [pk]
+  code text [unique, not null]
+  name text [not null]
+  launch_date date [note: 'NULL = active ตั้งแต่ต้น']
+  is_archived boolean [not null, default: false]
+  created_at timestamptz
+  Note: 'status คำนวณสด: launch_date > today → setup, else active (ไม่เก็บเป็น field)'
+}
+
+Table brand_platforms {
+  brand_id integer [pk]
+  platform platform_code [pk, note: 'shopee | lazada | tiktok | offline | meta — offline ใช้ daily_sales_entries แถวเดียวกับ platform อื่น (category=basket) ไม่ต้องมีตารางแยก / 🆕 เพิ่ม meta: Meta CPAS/Meta-Awareness เป็นแอด Facebook/Instagram ไม่ใช่ shopee/lazada/tiktok เลย ถ้าไม่เพิ่มค่านี้ insert แถว ads ของ Meta ไม่ได้']
+  is_active boolean [not null, default: true]
+  Note: 'กำหนดว่าฟอร์ม Daily Sales จะ render ช่องไหนบ้าง / ⚠️ FORM LOGIC สำคัญ: platform แบ่งเป็น 2 ประเภท — sales platform (shopee/lazada/tiktok/offline: render ได้ทุก category) กับ ads-only platform (meta: render เฉพาะ category=ads เท่านั้น ห้ามโชว์ช่อง basket/official_live/affiliate_live ของ meta เพราะขายของบน Facebook/IG ตรงๆ ไม่ได้ในระบบนี้) — ฟอร์มต้องเช็คประเภทก่อน render ไม่ใช่ loop ทุก platform เท่ากันหมด / ✅ ปิดแล้ว — Offline Sales: โครงสร้างพร้อมใช้แล้ว (platform=offline ใน daily_sales_entries) ไม่ต้องรอถาม Finance/Store ว่าใครกรอก/มาจากไฟล์ไหน เพราะ users ไม่ผูก department อยู่แล้ว ฝ่ายไหนจะมากรอกก็ login แล้วกรอกได้เลย — เหลือแค่ admin ตั้งเปิด is_active=true ให้ Laka/Shugar/Celimax (แบรนด์ที่เคย/มี header offline ในไฟล์เดิม) เมื่อพร้อมเริ่มกรอกจริง'
+}
+
+Table monthly_targets {
+  id serial [pk]
+  brand_id integer [not null]
+  period_month date [not null]
+  revenue_target numeric [not null]
+  kol_count_target integer [note: '✅ ปิดแล้ว — "actual" = COUNT(DISTINCT creator_id) จาก kol_performance_entries JOIN creator_brand_campaigns WHERE brand_id=X AND period_month=Y (ยืนยันจาก Kong: นับตามจำนวนที่หามาได้ต่อเดือนของแต่ละแบรนด์ = นับหัวคนไม่ซ้ำ ไม่ใช่นับจำนวน entry/round) — ⚠️ เหลือจุดเล็กที่ยังไม่ชัด: รวมทุก entry_type (paid+barter+affiliate_creator) หรือนับเฉพาะ paid — default เป็นรวมทุกประเภทไว้ก่อน']
+  mkt_budget_planned numeric [note: 'OPEN: scope ยังไม่ชัด']
+  created_by uuid
+  created_at timestamptz
+  indexes { (brand_id, period_month) [unique] }
+}
+
+Table daily_sales_entries {
+  id bigserial [pk]
+  brand_id integer [not null]
+  entry_date date [not null]
+  platform platform_code [not null]
+  category sales_category [not null]
+  ad_channel ad_channel_code [note: '✅ ปิดเกือบหมด — canonical enum 11 ค่า (ดู Enum ad_channel_code ท้ายไฟล์) เช็คกับ label จริงทั้ง 7 แบรนด์แล้ว 5 แบรนด์ (RDL/BOH/Dinto/Shugar/Celimax) ใช้ label เดียวกันเป๊ะ, Laka เขียนคนละคำแต่ mapping ชัดเจน 100% (เช่น "Shopee (Total)"→shopee_total) — ⚠️ เหลือ EQQ ไม่ชัวร์: ใช้ "Product Ads"/"Shop+ Ads"/"Live Ads" แทน "All CPC Ads"/"Search Brand Ads"/"Live Ads Result" อาจเป็นแค่เขียนย่อหรือ Shopee เปลี่ยนชื่อ ad product จริง ต้อง confirm กับคนดูแลแอด EQQ ก่อนฟันธง mapping / NULL เมื่อ category != ads']
+  revenue numeric
+  expense numeric [note: 'ใช้กับ ads เป็นหลัก']
+  impressions_views bigint [note: '🆕 เพิ่มจากไฟล์จริง — มีเฉพาะบาง ad_channel (Meta-Awareness, TikTok-Awareness) ที่เหลือเป็น NULL']
+  campaign_period text [note: 'OPEN: Laka only — BAU/DD/MM/Payday']
+  note text
+  entered_by uuid
+  created_at timestamptz
+  updated_at timestamptz
+  indexes { (brand_id, entry_date, platform, category, ad_channel) [unique, note: '⚠️ ต้องสร้างด้วย NULLS NOT DISTINCT (Postgres 15+) — ถ้าไม่ใส่ แถวที่ ad_channel IS NULL (ทุก category ที่ไม่ใช่ ads) จะกันซ้ำไม่ได้เลยเพราะ Postgres ถือว่า NULL != NULL ใน unique constraint ปกติ ทำให้กรอกยอด basket วันเดียวกันซ้ำ 2 แถวได้ ขัดเจตนาเดิม'] }
+  Note: 'long format 1 row = 1 วัน + 1 platform + 1 category (+ 1 ad_channel ถ้าเป็น ads) / ROAS คำนวณสด ไม่เก็บ / ✅ CONSTRAINT ที่ต้องมีตอน implement (กันข้อมูลขัดแย้ง): (1) CREATE UNIQUE INDEX ... NULLS NOT DISTINCT — ดู note ที่ index / (2) CHECK: ad_channel IS NOT NULL ก็ต่อเมื่อ category=ads เท่านั้น (ads ต้องระบุ channel เสมอ, category อื่นห้ามมี) / (3) CHECK หรือ trigger: platform ต้องสอดคล้องกับ ad_channel — meta_cpas/meta_awareness→platform=meta, shopee_*→shopee, lazada_ads→lazada, tiktok_*→tiktok — กันแถวเพี้ยนแบบ platform=tiktok + ad_channel=shopee_cpc ที่ unique index จับไม่ได้'
+}
+
+Table official_live_sessions {
+  id bigserial [pk]
+  brand_id integer [not null]
+  platform platform_code [not null]
+  campaign text [note: '🆕 เพิ่มจากรอบดีไซน์ Figma — label แคมเปญตอน generate คิวรายเดือน (เช่น "September BAU") ไม่ผูก enum ตายตัวเหมือน daily_sales_entries.campaign_period เพราะยังไม่ยืนยันชุดค่าที่ใช้จริงสำหรับ live']
+  started_at timestamptz [not null]
+  ended_at timestamptz [not null]
+  mc_name text
+  mc_cost numeric [note: 'OPEN: นิยามยังไม่ยืนยัน']
+  status live_status [not null]
+  revenue numeric
+  viewers integer
+  avg_view_duration_sec integer
+  comment_rate numeric
+  tap_through_rate numeric
+  order_rate numeric
+  remarks text [note: '🆕 CHECK บังคับมีค่าเมื่อ status=cancelled — กันเคสยกเลิกแล้วไม่มีใครรู้เหตุผลย้อนหลัง (ดู constraint ที่ Note ของตาราง)']
+  entered_by uuid
+  created_at timestamptz
+  indexes { (brand_id, platform, started_at) [unique, note: '🆕 กัน duplicate แถวจริงตอนใช้ปุ่ม "Duplicate" — ถ้าก็อปแถวแล้วลืมเปลี่ยนวันที่/เวลาเลย started_at จะตรงกับต้นฉบับเป๊ะ บันทึกไม่ได้ ต้องแก้ก่อน / ไม่บล็อกเคสไลฟ์หลายรอบต่อวัน (คนละ started_at) หรือเวลาเดิมคนละวัน (คนละ started_at เหมือนกัน) เพราะเช็คทั้ง 3 ค่าคู่กัน'] }
+  Note: '2 เฟส: จองคิว → เติมผลในแถวเดิม / duration คำนวณสด / OPEN: pptx สไลด์ 8 ต้องการ "ROI" รายเดือน (Official Live + Paid Affiliate) แต่ไม่มีสูตรกำหนดไว้ ไม่รู้ต่างจาก ROAS ยังไง — ต้องถาม Marketing ก่อน implement การ์ดนี้ / รวม affiliate_live_sessions เข้า Today Event ด้วย ไม่ใช่แค่ตารางนี้ (ดู affiliate_live_sessions note) / ✅ ปิดแล้ว — Celimax: ใช้ schema เดียวกับ 6 แบรนด์เป๊ะ ไม่สร้าง exception พิเศษ แม้ไฟล์ต้นฉบับจะไม่มีข้อมูลจริง (มีแค่ลิงก์ SharePoint ภายนอก) เพราะต้องการความเป็นกลางข้ามแบรนด์ — Celimax กรอกข้อมูลใหม่ไปข้างหน้าได้ทันทีตามฟอร์มมาตรฐาน ส่วนข้อมูลย้อนหลังจาก SharePoint (ถ้าต้องการ) เป็นงาน data migration แยกต่างหาก ไม่กระทบ schema / 🆕 CHECK ที่ต้องมีตอน implement: (status != '"'"'cancelled'"'"' OR remarks IS NOT NULL) — บังคับกรอกเหตุผลทุกครั้งที่ยกเลิกไลฟ์ กันเคสยกเลิกแล้วไม่มีใครรู้ว่าทำไม (ใช้ constraint เดียวกับ affiliate_live_sessions เพราะ enum live_status ร่วมกัน)'
+}
+
+Table creators {
+  id serial [pk]
+  account_name text [not null]
+  platform text [not null, note: '✅ ปิดแล้ว — เดิมกังวลว่าเป็น free text เสี่ยง typo ("TikTok" vs "Tiktok") ทำให้ unique(account_name,platform) มองเป็นคนละคน — Kong ยืนยันหน้าบ้านบังคับเลือกจาก dropdown (selection) อยู่แล้ว ไม่ได้พิมพ์เอง ความเสี่ยง typo จึงไม่เกิดจริงที่ชั้น UI แม้ DB type จะยังเป็น text ก็ตาม']
+  follower_count integer
+  note text
+  created_at timestamptz
+  indexes { (account_name, platform) [unique] }
+  Note: 'ตัวตนกลาง ไม่ผูก brand — 🆕 [ยังไม่ยืนยัน — เห็นใน datacleaning/output/creators.csv] แก้จาก "11 คน" เป็น **40 คน** ทำงานข้าม RDL/BOH/EQQ (2026-08-27) — ตัวเลข 11 เดิมเป็นการเช็คแบบสุ่มตัวอย่างไม่ครบ พอเขียนสคริปต์ dedupe จริงทั้ง 233 แถว KOL (RDL 76 + BOH 57 + EQQ 100) ด้วย key (account_name, platform) เจอ 183 คนไม่ซ้ำ ใน 183 คนนี้มี 40 คนที่ปรากฏมากกว่า 1 แบรนด์ / ⚠️ Laka, Celimax, Dinto, Shugar — ชีต KOL ว่างเปล่าจริง 100% ไม่มีชื่อครีเอเตอร์แม้แต่แถวเดียว (พบตอนรันสคริปต์ cleaning) ต่างจาก RDL/BOH/EQQ ที่มีข้อมูลเต็ม / ✅ tier ปิดแล้ว — ไม่เก็บเป็น field แยก คำนวณสดจาก follower_count เสมอ (เหมือนหลักการ brands.status) threshold ยืนยันจาก Kong: nano <10K, micro 10K-<50K, mid 50K-<500K, macro 500K-<1M, mega >=1M — เช็คกับข้อมูลจริง 225 แถว (RDL/BOH/EQQ) ตรง 224/225 (99.6%) เหลือ 1 แถวไม่ตรง (park.park01, RDL, follower 25,000 เคยกรอกเป็น Nano ผิด) ยืนยันว่าเป็น human error ของไฟล์เดิม ไม่ใช่ threshold ผิด — คำนวณสดช่วยกัน error แบบนี้ไปในตัว เพราะ follower เปลี่ยน tier จะขยับตามอัตโนมัติไม่ต้องรอคนแก้มือ'
+}
+
+Table affiliate_live_sessions {
+  id bigserial [pk]
+  brand_id integer [not null]
+  creator_id integer
+  platform platform_code [not null]
+  campaign text [note: '🆕 พบตอนคุยกับผู้ใช้เรื่องหน้า Add Affiliate Live — เช็คไฟล์จริงพบว่า "Paid Affi Report" และ "Unpaid but SPC Affi Live Report" ทั้ง RDL/BOH มีคอลัมน์ "Campaign" เหมือนกันเป๊ะ (เทมเพลตเดียวกับ Official Live) แต่ schema เดิมไม่เคยมี field นี้ใน affiliate_live_sessions เลย ทั้งที่ official_live_sessions.campaign มีอยู่แล้ว — เพิ่มให้ตรงกัน']
+  started_at timestamptz [not null]
+  ended_at timestamptz [not null]
+  is_paid boolean [not null, note: 'true = Paid Affi, false = Unpaid/SPC']
+  cost numeric
+  status live_status [not null]
+  revenue numeric
+  viewers integer
+  avg_view_duration_sec integer
+  comment_rate numeric
+  tap_through_rate numeric
+  order_rate numeric
+  remarks text [note: '🆕 CHECK บังคับมีค่าเมื่อ status=cancelled — เหตุผลเดียวกับ official_live_sessions.remarks']
+  entered_by uuid
+  created_at timestamptz
+  indexes { (brand_id, creator_id, platform, started_at) [unique, note: '🆕 กัน duplicate เหมือน official_live_sessions — เพิ่ม creator_id เข้าไปด้วยเพราะ affiliate live ผูกกับ creator คนละคนไลฟ์เวลาเดียวกันคนละแบรนด์/คนละแพลตฟอร์มได้จริง'] }
+  Note: 'ยังไม่เคยมีข้อมูลจริงเลยสักแถวในไฟล์ต้นฉบับทั้ง 7 แบรนด์ / ✅ ปิดแล้ว — คอลัมน์ "MC" ที่เจอในชีต Paid/Unpaid Affi Live Report น่าจะเป็นชื่อ/handle ครีเอเตอร์ ไม่ใช่พิธีกรแยก (ต่างจาก official_live_sessions.mc_name) เพราะไฟล์จริงไม่มีคอลัมน์ Account/Creator แยกต่างหากเลย — สรุปว่าซ้ำกับ `creator_id` ที่มีอยู่แล้ว ไม่ต้องเพิ่ม field ใหม่ ตัดคอลัมน์นี้ทิ้งได้ตอน map ข้อมูลจริง / 🔴 OPEN ใหม่ — "PIC ของ Affiliate Live คือใคร": user ถามว่า `creator_brand_campaigns.pic_user_id` ใช้ร่วมกับ Affiliate Live ได้มั้ย เช็คแล้วพบว่า**ใช้ไม่ได้ตรงๆ** เพราะ `creator_brand_campaigns` ถูกสร้างมาผูกกับ KOL เท่านั้น (มีแค่ kol_performance_entries/kol_product_shipments ที่ reference ผ่าน campaign_id) — affiliate_live_sessions.creator_id ชี้ตรงไป creators เลย ไม่ผ่านตารางนี้ ถ้าครีเอเตอร์ทำแค่ Affiliate Live ไม่เคยทำ KOL กับแบรนด์นั้นเลย จะไม่มีแถวใน creator_brand_campaigns ให้ join หา PIC ได้เลย — ต้องเลือก 1 ใน 3 ทาง: (1) Affiliate Live ไม่ต้องมี PIC เลย เพราะไม่มี relationship ต้องดูแลต่อเนื่องเหมือน KOL (2) ขยาย creator_brand_campaigns ให้เป็นทะเบียนกลางใช้ร่วมกันทั้ง KOL และ Affiliate Live (ต้องเพิ่ม FK จาก affiliate_live_sessions ไปตารางนี้) (3) Affiliate Live มี PIC ของตัวเองแยกต่างหาก — ไม่มีข้อมูลจริงช่วยตัดสินใจได้เลยเพราะ affiliate_live_sessions ว่างทุกแบรนด์ ต้องถาม Kong/ทีมก่อน / ⚠️ pptx สไลด์ 4 "Today's Event" มี "Tiffany Live @XX PM" ปนกับ "Official Live @XX PM" — แปลว่า query หน้า Today's Event ต้อง UNION ตารางนี้ (status=scheduled) เข้ากับ official_live_sessions ด้วย ไม่ใช่ query แค่ official_live_sessions อย่างเดียวตามที่เคยออกแบบ / 🆕 CHECK ที่ต้องมีตอน implement: (status != '"'"'cancelled'"'"' OR remarks IS NOT NULL) — เหมือน official_live_sessions เป๊ะ เพราะใช้ live_status enum ร่วมกัน กันเคสยกเลิกไลฟ์แล้วไม่มีเหตุผลบันทึกไว้'
+}
+
+Table content_posts {
+  id bigserial [pk]
+  brand_id integer [not null]
+  post_date date [not null]
+  campaign text [note: '🆕 เพิ่มจากไฟล์จริง — เช่น BAU/DD/MM/Payday เหมือน daily_sales_entries.campaign_period แต่คนละ field']
+  content_name text [note: '🆕 พบตอนรีวิว Content Graphic กับเพื่อน — ไฟล์ Excel จริงมีคอลัมน์ "Details (Content name)" (เช่น "Panthecell VS Hyaluronic") แต่ schema เดิมไม่เคยมี field นี้เลยตั้งแต่แรก ไม่ใช่แค่ตกหล่นตอนแก้ล่าสุด — ทำให้หน้า UI ต้องใช้ placeholder generic แทน']
+  content_type content_type [not null]
+  content_pillar text
+  format text [note: '🆕 เอกสาร .md เคยระบุว่าเป็น 1 ใน 4 field ที่พบว่าขาด (campaign/format/status/remarks) แต่ตอนแก้จริงใส่แค่ 3 ตัว ตัวนี้หลุดไป — ค่าเช่น "Short Video", "Image", "Live Clip", "Info Graphic", "Reels", "Carousel" (มาจาก Figma ของเพื่อนที่ทำ UI รองรับไว้แล้ว)']
+  platform content_platform_code [note: '🆕 พบและแก้แล้ว — เดิมใช้ platform_code เดียวกับ daily_sales_entries (shopee/lazada/tiktok) ผิด! เช็คไฟล์ Content Graphic จริงทั้ง 7 แบรนด์พบค่าคนละชุดเลย: "IG/Facebook", "X", "TikTok/Reels" หรือ "Tiktok" (Celimax/Laka เขียนสั้นกว่า), และ "Thread" (มีแค่ RDL/Shugar) — แยก enum ใหม่เป็น content_platform_code ไม่ปนกับ platform_code ของยอดขาย']
+  post_link text [not null]
+  status text [note: '🆕 เพิ่มจากไฟล์จริง — เช่น "Posted" กันสับสนโพสต์ที่วางแผนไว้ vs โพสต์แล้วจริง (เหมือน pattern scheduled/completed ของ live sessions)']
+  remarks text [note: '🆕 เพิ่มจากไฟล์จริง']
+  has_ads boolean [not null, default: false]
+  views bigint [note: 'OPEN: video=View, post=Impression ตั้งใจแยกจริงไหม']
+  likes integer
+  comments integer
+  saves integer
+  shares integer
+  views_30d bigint
+  likes_30d integer
+  comments_30d integer
+  saves_30d integer
+  shares_30d integer
+  results_30d_at timestamptz
+  entered_by uuid
+  created_at timestamptz
+  Note: 'ผล 2 รอบ / รอบ 30 วันปลดล็อกเมื่อ today - post_date >= 30 / engagement ใช้ COALESCE'
+}
+
+Table creator_brand_campaigns {
+  id bigserial [pk]
+  creator_id integer [not null]
+  brand_id integer [not null]
+  pic_user_id uuid [note: 'Person In Charge = คนดูแล ไม่ใช่คนเลือก KOL — nullable ตั้งใจ: EQQ ไม่มีคอลัมน์ PIC เลยในไฟล์ต้นฉบับ (RDL/BOH มี) ว่างเป็นปกติของ EQQ ไม่ใช่ข้อมูลขาด']
+  pic_name text
+  is_active boolean [not null, default: true]
+  linked_at timestamptz
+  indexes { (creator_id, brand_id) [unique] }
+}
+
+Table kol_performance_entries {
+  id bigserial [pk]
+  campaign_id bigint [not null]
+  period_month date [not null]
+  entry_type kol_entry_type [not null]
+  round_status kol_round_status [not null, note: '⚠️ เช็คไฟล์จริงพบว่า BOH ตรงกับ 5 ค่านี้เป๊ะ (Draft Pending/Send Brief/Send Product/Published/Done) แต่ RDL มีเพิ่ม 4 ค่า (Payment Pending/Affi VDO/Affi Live/Affi VDO/Affi Live) — ยังไม่ยืนยันว่า RDL เป็น pattern จริงที่ควร generalize หรือกรอกนอกมาตรฐานเอง ต้องถามทีมก่อน finalize enum']
+  rate_card numeric [note: 'ค่าจ้างเงินสด คนละตัวกับ product_cost']
+  period_post date
+  period_code text [note: '🆕 พบใน RDL/BOH/EQQ แต่ค่าที่เจอผสมกันแปลกๆ (ตัวเลข 1,2 ปนชื่อห้าง เช่น "true digital park","one bangkok") ยังไม่รู้ความหมาย — OPEN ต้องถาม Marketing']
+  commission_pct numeric [note: 'ไม่ fix 8% — เจอจริง 7.39-9.73%']
+  commission_amount numeric
+  ads_cost numeric
+  post_link text
+  has_ads boolean [not null, default: false]
+  gencode text
+  impressions bigint
+  comments integer
+  shares integer
+  saves integer
+  gmv numeric
+  best_selling_sku text
+  best_selling_sku_revenue numeric
+  entered_by uuid
+  created_at timestamptz
+  indexes { (campaign_id, period_month, entry_type) [unique, note: '✅ เพิ่มแล้ว — เช็คข้อมูลจริงครบทั้ง 3 entry_type: affiliate_creator (Laka Focus Affi 20 account), paid/barter (RDL 76 + BOH 57 + EQQ 100 = 233 account) รวม 253 account ไม่มีใครปรากฏซ้ำ 2 แถวในเดือนเดียวกันเลยสักคน — ยืนยันว่า 1 creator ทำงานกับ 1 แบรนด์ได้แค่ 1 รอบต่อเดือนต่อ entry_type จริง กันข้อมูลกรอกซ้ำโดยไม่ตั้งใจที่จะทำให้ GMV/Cost รวมเบิ้ลผิดพลาด'] }
+  Note: 'ทุกช่องกรอกอิสระ round_status เป็นแค่ป้าย ไม่ล็อกช่องอื่น / CPV คำนวณสด / ตั้งใจไม่ไหลเข้า MTD กัน double-count / ✅ ปิดแล้ว — เช็คไฟล์ Laka Focus Affi พบว่าเป็น 3 มุมมองรายงานซ้อนกัน (Focus=list เต็ม, ชื่อกลุ่มย่อยเช่น "Ameena", TOP10) แต่ข้อมูลจริงคือ account-level เดียวกันหมด — TOP10 ไม่ต้องเก็บแยก คำนวณสด (ORDER BY gmv DESC LIMIT 10) / ⚠️ พบเพิ่มแต่ยังไม่เพิ่ม field: Laka มี GMV Live/Video แยก, AOV, Orders, Return ที่ generic fields ปัจจุบัน (gmv, impressions ฯลฯ) ยังไม่รองรับ — ตัดสินใจไว้ก่อนว่าไม่สร้าง field ใหม่เฉพาะ Laka แบรนด์เดียว ใช้ gmv รวมไปก่อน ถ้าทีมยืนยันว่าอยากเก็บละเอียดระดับนี้จริงค่อยกลับมาเพิ่ม / 🔴 OPEN — "Ameena" คือกลุ่มย่อยเฉพาะ 3 account ไม่รู้ว่าคืออะไร ต้องถาม Marketing / 🔴 OPEN ใหม่ — pptx สไลด์ 9 "Special Affiliate Creators Performance": ชื่อสไลด์เป็นพหูพจน์ "Creators" แต่โครงตารางจริงมีแค่ "Account Name" ช่องเดียวต่อ 1 แถว/เดือน (1 แถว = 1 เดือน ไม่ใช่ 1 แถว = 1 creator) ไม่รู้ว่าตั้งใจติดตามแค่ 1 account หลักต่อแบรนด์ หรือคนทำ pptx ลืมทำให้รองรับหลาย account (เหมือนเคส Top 3 ที่มีแค่บล็อกเดียวไม่มี -2/-3) — ถ้าเป็นแบบแรกต้องมี flag เช่น is_primary_affiliate ใน creator_brand_campaigns ถ้าเป็นแบบหลังใช้ query JOIN หลายแถวได้เลยไม่ต้องแก้ schema ต้องถาม Marketing'
+}
+
+Table kol_product_shipments {
+  id bigserial [pk]
+  campaign_id bigint [not null]
+  performance_id bigint
+  sku text
+  product_name text
+  qty integer
+  product_cost numeric
+  ship_status shipment_status [not null]
+  ship_by shipped_by
+  tracking_no text
+  recipient_name text
+  recipient_phone text
+  address text [note: 'ที่อยู่อยู่ที่นี่ ไม่ใช่ที่ creators']
+  brief_link text
+  shipped_at timestamptz
+  created_at timestamptz
+  Note: '1 creator ส่งได้หลายรอบ ที่อยู่ต่างกันได้ / ⚠️ pptx สไลด์ 11 "Top 3 Barter" ต้องการ Product Cost คู่กับ Impr./Comment/Save/Share/CPV ซึ่งอยู่คนละตาราง (kol_performance_entries) — query หน้านี้ต้อง JOIN ผ่าน campaign_id เสมอ ไม่ใช่ query ตารางเดียวแบบ Top 3 Paid KOL'
+}
+
+Table promotion_campaigns {
+  id bigserial [pk]
+  brand_id integer [not null]
+  platform platform_code [note: 'เก็บ record แยกต่อ platform เพราะไฟล์จริงมี breakdown Shopee/Lazada แยกกันในแคมเปญเดียวกัน — nullable เพราะโปรทั่วไป (เช่น Promotion of the Day) อาจไม่ระบุ platform เฉพาะ']
+  campaign_name text [not null, note: 'เดิมชื่อ title ใน daily_promotions ที่ยุบรวมมา']
+  campaign_period text
+  promo_date date [note: '🆕 ไฟล์จริงมีคอลัมน์ DATE เดียว ไม่ใช่ start/end range ชัดเจน — เปลี่ยนจาก start_date/end_date เป็น promo_date เดียวก่อน ถ้าพบว่าจริงๆ เป็นช่วงค่อยแยกทีหลัง']
+  time_slot text [note: '🆕 ยุบรวมจาก daily_promotions — เช่น "@XXPM" ใช้กับโปรที่ไม่มี voucher_code/budget ทางการ (เช่น "Promotion of the Day" ที่เป็นแค่ประกาศราคาลดหน้าไลฟ์ ไม่ใช่ voucher formal แบบ Laka)']
+  status text [note: '🆕 พบคอลัมน์ "Status update" ในไฟล์จริง ยังไม่รู้ค่าที่เป็นไปได้ทั้งหมด']
+  promo_type text [note: '🆕 พบคอลัมน์ "Type" ในไฟล์จริง ยังไม่รู้ค่าที่เป็นไปได้ทั้งหมด']
+  min_spend numeric [note: '🆕 พบคอลัมน์ "Min" ในไฟล์จริง']
+  discount_detail text [note: 'ยุบรวม detail จาก daily_promotions เข้ามาที่นี่']
+  max_cap numeric [note: '🆕 พบคอลัมน์ "Max Cap" ในไฟล์จริง']
+  qty integer [note: '🆕 พบคอลัมน์ "QTY" ในไฟล์จริง — จำนวน voucher ที่ปล่อย']
+  details text [note: '🆕 พบคอลัมน์ "Details" ในไฟล์จริง']
+  voucher_code text [note: 'nullable — โปรแบบ Promotion of the Day มักไม่มี voucher code ทางการ']
+  est_budget numeric [note: '🆕 พบคอลัมน์ "Est. Budget" ในไฟล์จริง']
+  total_gmv numeric
+  total_used numeric [note: '🆕 พบคอลัมน์ "Total Used" ในไฟล์จริง']
+  total_discount_amt numeric [note: '🆕 พบคอลัมน์ "Total Discount Amt" ในไฟล์จริง']
+  entered_by uuid [note: '🆕 ยุบรวมจาก daily_promotions']
+  created_at timestamptz
+  Note: 'OPEN: VoucherCoupon เจอเฉพาะ Laka (53 แคมเปญ, 46 มี GMV) รอยืนยันว่าทุกแบรนด์ใช้ไหม — field เดิมในเวอร์ชันก่อนหน้า (start_date/end_date) น้อยกว่าของจริงมาก แก้ให้ครบตามคอลัมน์จริงแล้ว 🆕 = field ที่เพิ่มจากการเช็คไฟล์รอบนี้ / ✅ ปิดแล้ว — ยุบรวม daily_promotions เข้ามาที่นี่ (Kong ยืนยันว่าเป็นเรื่องเดียวกัน) เพราะ field ทับซ้อนเกือบหมด (title≈campaign_name, promo_date ซ้ำ, detail≈discount_detail) field เชิงการเงิน (voucher_code, min_spend, est_budget ฯลฯ) เป็น nullable อยู่แล้ว โปรทั่วไปแบบ "Promotion of the Day" (หน้าบ้าน Birch Sunscreen 2 ชิ้น ฿123 — จาก pptx สไลด์ 4) แค่ไม่กรอก field พวกนี้ ไม่ต้องมีตารางแยก — "Promotion of the Day" query ตรงๆ WHERE promo_date=today ได้เลย'
+}
+
+Table audience_insights {
+  id bigserial [pk]
+  brand_id integer [not null]
+  period_month date [not null]
+  gender_breakdown jsonb [note: 'เช่น {"male": 20, "female": 75, "other": 5}']
+  age_breakdown jsonb
+  geo_breakdown jsonb
+  entered_by uuid
+  created_at timestamptz
+  indexes { (brand_id, period_month) [unique] }
+  Note: '🆕 เพิ่มกลับเข้ามา — หลุดหายจาก schema.dbml รอบก่อน ทั้งที่ pptx สไลด์ 8 (By Brand Monthly Report) ต้องการ Audience Insight (Gender/Geographic/Age) จริง — ไม่มีข้อมูลรองรับในไฟล์ Excel เลย ต้องดึงจาก native analytics ของแต่ละ platform เองหรือกรอกมือ'
+}
+
+// ---------- Enums ----------
+Enum user_role {
+  staff
+  manager
+  Note: '✅ แก้บั๊ก — เดิมใช้เป็น type ลอยๆ ไม่มี Enum block นิยามจริง ค่าอยู่แค่ใน prose comment ทำให้ paste ลง dbdiagram.io แล้วไม่ได้ enum ที่ผูก value'
+}
+
+Enum platform_code {
+  shopee
+  lazada
+  tiktok
+  offline  [note: 'offline ใช้ daily_sales_entries แถวเดียวกับ platform อื่น (category=basket) ไม่ต้องมีตารางแยก']
+  meta     [note: 'Meta CPAS/Meta-Awareness เป็นแอด Facebook/Instagram ไม่ใช่ shopee/lazada/tiktok เลย ใช้ได้เฉพาะ category=ads เท่านั้น (ดู brand_platforms note)']
+}
+
+Enum sales_category {
+  basket
+  official_live
+  affiliate_live
+  ads
+}
+
+Enum live_status {
+  scheduled
+  completed
+  cancelled  [note: 'เก็บไว้พร้อมใช้แม้ไม่เจอในข้อมูลเก่าเลยสักแถว — ไลฟ์มักถูกเลื่อน/สลับคิวมากกว่ายกเลิกทิ้ง']
+}
+
+Enum content_type {
+  video
+  post
+}
+
+Enum kol_entry_type {
+  paid
+  barter
+  affiliate_creator
+}
+
+Enum kol_round_status {
+  "Draft Pending"
+  "Send Brief"
+  "Send Product"
+  "Published"
+  "Done"
+  Note: '⚠️ ค่าตรงตามที่เจอจริงในไฟล์ (มีช่องว่าง/ตัวใหญ่ ไม่ใช่ snake_case) เพื่อให้ query WHERE round_status=... ตรงกับข้อมูลเดิมได้ทันที — เช็คไฟล์จริงพบว่า BOH ตรงกับ 5 ค่านี้เป๊ะ แต่ RDL มีเพิ่มอีก 4 ค่า (Payment Pending, Affi VDO, Affi Live, Affi VDO/Affi Live) — ยังไม่ยืนยันว่า RDL เป็น pattern จริงที่ควร generalize หรือกรอกนอกมาตรฐานเอง ต้องถามทีมก่อน finalize enum (ดู blocker list)'
+}
+
+Enum shipment_status {
+  booked
+  shipped
+}
+
+Enum shipped_by {
+  us        [note: 'Laka มี "Shipped by Us" เพิ่มจากแบรนด์อื่น']
+  mycloud
+}
+
+Enum content_platform_code {
+  ig_facebook   [note: 'IG/Facebook รวมกันเป็นค่าเดียว — ทุกแบรนด์เขียนแบบนี้เหมือนกันหมด']
+  tiktok_reels  [note: 'RDL/BOH/EQQ/Dinto/Shugar เขียน "TikTok / Reels" | Celimax/Laka เขียนสั้นแค่ "Tiktok"']
+  x             [note: 'ทุกแบรนด์เหมือนกัน (Twitter/X)']
+  thread        [note: 'มีแค่ RDL และ Shugar เท่านั้น — 5 แบรนด์ที่เหลือไม่ใช้ Thread เลย']
+  Note: '✅ ยืนยันจากไฟล์ Content Graphic จริงทั้ง 7 แบรนด์ — คนละชุดกับ platform_code (ที่ใช้กับยอดขาย/ads) เพราะ content โพสต์ได้บน IG/Facebook/X/Thread ที่ไม่ใช่ ecommerce platform'
+}
+
+Enum ad_channel_code {
+  meta_cpas             [note: 'Meta CPAS — ทุกแบรนด์ label เหมือนกัน']
+  meta_awareness        [note: 'Meta - Awareness — ทุกแบรนด์ label เหมือนกัน']
+  shopee_total           [note: 'RDL/BOH/Dinto/Shugar/Celimax/EQQ: "Shopee Total Result" | Laka: "Shopee (Total)"']
+  shopee_cpc               [note: 'RDL/BOH/Dinto/Shugar/Celimax: "All CPC Ads Result" | Laka: "Shopee (CPC)" | EQQ: "Product Ads" ⚠️ ยังไม่ confirm ว่าตรงกันจริง']
+  shopee_search_brand        [note: 'RDL/BOH/Dinto/Shugar/Celimax: "Search Brand Ads Result" | Laka: "Shopee (Search brand ads)" | EQQ: "Shop+ Ads" ⚠️ ยังไม่ confirm']
+  shopee_live                  [note: 'RDL/BOH/Dinto/Shugar/Celimax: "Live Ads Result" | Laka: "Shopee (Live)" | EQQ: "Live Ads" ⚠️ ยังไม่ confirm']
+  lazada_ads                    [note: 'ทุกแบรนด์ label "Lazada" เหมือนกัน (ไม่มี sub-breakdown)']
+  tiktok_total                    [note: 'RDL/BOH/Dinto/Shugar/Celimax/EQQ: "TikTok Total Result" | Laka: "Tiktok (Total)"']
+  tiktok_awareness                  [note: 'RDL/BOH/Dinto/Shugar/Celimax/EQQ: "TikTok - Awareness" | Laka: "Tiktok Awareness"']
+  tiktok_gmv_max                      [note: 'RDL/BOH/Dinto/Shugar/Celimax/EQQ: "Product GMV Max" | Laka: "Tiktok (GMV MAX)"']
+  tiktok_live_gmv_max                   [note: 'RDL/BOH/Dinto/Shugar/Celimax/EQQ: "LIVE GMV Max" | Laka: "Tiktok (GMV Live)"']
+  Note: '✅ Canonical mapping ยืนยันจากไฟล์จริง 7 แบรนด์ — "Total (Ads)" ที่เจอในไฟล์ไม่รวมเป็นค่า enum เพราะเป็นแถวผลรวม ต้องคำนวณสด (SUM ของ ad_channel อื่นทั้งหมด) ไม่ใช่ leaf channel เหมือน ROAS/Overall Sales — ⚠️ 3 ค่า (shopee_cpc, shopee_search_brand, shopee_live) ที่ EQQ ใช้ชื่อต่างยังไม่ confirm 100% ว่า map ตรงกัน ต้องถามคนดูแลแอด EQQ'
+}
+
+// ---------- Relationships ----------
+Ref: audience_insights.brand_id > brands.id
+Ref: audience_insights.entered_by > users.id
+Ref: brand_platforms.brand_id > brands.id
+Ref: monthly_targets.brand_id > brands.id
+Ref: monthly_targets.created_by > users.id
+Ref: daily_sales_entries.brand_id > brands.id
+Ref: daily_sales_entries.entered_by > users.id
+Ref: official_live_sessions.brand_id > brands.id
+Ref: official_live_sessions.entered_by > users.id
+Ref: affiliate_live_sessions.brand_id > brands.id
+Ref: affiliate_live_sessions.creator_id > creators.id
+Ref: affiliate_live_sessions.entered_by > users.id
+Ref: content_posts.brand_id > brands.id
+Ref: content_posts.entered_by > users.id
+Ref: creator_brand_campaigns.creator_id > creators.id
+Ref: creator_brand_campaigns.brand_id > brands.id
+Ref: creator_brand_campaigns.pic_user_id > users.id
+Ref: kol_performance_entries.campaign_id > creator_brand_campaigns.id
+Ref: kol_performance_entries.entered_by > users.id
+Ref: kol_product_shipments.campaign_id > creator_brand_campaigns.id
+Ref: kol_product_shipments.performance_id > kol_performance_entries.id
+Ref: promotion_campaigns.brand_id > brands.id
+Ref: promotion_campaigns.entered_by > users.id

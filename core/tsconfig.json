@@ -1,0 +1,35 @@
+{
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "resolvePackageJsonExports": true,
+    "esModuleInterop": true,
+    "isolatedModules": true,
+    "declaration": true,
+    "removeComments": true,
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "allowSyntheticDefaultImports": true,
+    "target": "ES2023",
+    "sourceMap": true,
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "baseUrl": "./",
+    "incremental": true,
+    "skipLibCheck": true,
+    "strictNullChecks": true,
+    "forceConsistentCasingInFileNames": true,
+    "noImplicitAny": true,
+    "strictBindCallApply": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  // prisma.config.ts and scripts/ sit outside src/ (rootDir above) on
+  // purpose — prisma.config.ts is read directly as TS by the `prisma`
+  // CLI, and scripts/ is run directly by `tsx` (see package.json's
+  // bootstrap:admin) — neither is imported by the app or built into
+  // dist/. Without this exclude, tsc's default include (**/*) pulls them
+  // in anyway, which conflicts with rootDir and pushes every other
+  // compiled file under dist/src/ instead of dist/ (breaking
+  // `node dist/main.js` per package.json's own start script).
+  "exclude": ["node_modules", "dist", "prisma.config.ts", "scripts"]
+}

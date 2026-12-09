@@ -1,0 +1,58 @@
+// camelCase fields mapped to snake_case columns via @map, models mapped to
+// snake_case table names via @@map.
+
+// NOT an identity/authentication table — no password column, that lives in
+// the sibling `auth/` service. Just a reference/display mirror, upserted
+// passively the first time a caller with a valid JWT (minted by `auth/`)
+// hits this app, so other tables' entered_by/updated_by FKs have something
+// to point at. See CurrentUserService.
+//
+// `role` is admin-owned after creation — an admin changes it via
+// UsersController, never synced from auth/ again past that point. A
+// brand-new row's *initial* role can come from a self-registration's
+// requested position though (RegistrationsController validates it, auth/'s
+// RegisterView relays it back on the outbox event) — see
+// UserConsumerService#handleUserCreated. Falls back to 'unknown' when
+// there was no requested position (e.g. an admin-created account).
+model User {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  // auth/'s own numeric User.id (the Django service's PK, not this table's
+  // id) — carried on every outbox event (UserEventPayloadDto.id) and
+  // stamped here by UserConsumerService. Needed to call auth/'s internal
+  // PATCH /internal/users/<id>/ when an admin approves a pending
+  // registration — mirrors jsw-kol-backend/core's own User.userId field,
+  // which exists for the same reason. Null until the first outbox event for
+  // this row arrives; a row CurrentUserService lazily creates from a JWT
+  // (not an outbox event) stays null until one does.
+  authUserId Int?      @unique @map("auth_user_id")
+  email     String    @unique
+  fullName  String    @map("full_name")
+  firstName String?   @map("first_name")
+  lastName  String?   @map("last_name")
+  role      String    @db.VarChar(50)
+  isActive  Boolean   @default(true) @map("is_active")
+  createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  monthlyTargetsCreated        MonthlyTarget[]        @relation("MonthlyTargetCreatedBy")
+  monthlyTargetsUpdated        MonthlyTarget[]        @relation("MonthlyTargetUpdatedBy")
+  dailySalesEntriesEntered     DailySalesEntry[]      @relation("DailySalesEntryEnteredBy")
+  dailySalesEntriesUpdated     DailySalesEntry[]      @relation("DailySalesEntryUpdatedBy")
+  officialLiveSessionsEntered  OfficialLiveSession[]  @relation("OfficialLiveSessionEnteredBy")
+  officialLiveSessionsUpdated  OfficialLiveSession[]  @relation("OfficialLiveSessionUpdatedBy")
+  affiliateLiveSessionsEntered AffiliateLiveSession[] @relation("AffiliateLiveSessionEnteredBy")
+  affiliateLiveSessionsUpdated AffiliateLiveSession[] @relation("AffiliateLiveSessionUpdatedBy")
+  contentPostsEntered          ContentPost[]          @relation("ContentPostEnteredBy")
+  contentPostsUpdated          ContentPost[]          @relation("ContentPostUpdatedBy")
+  creatorBrandCampaignsAsPic   CreatorBrandCampaign[] @relation("CreatorBrandCampaignPic")
+  kolPerformanceEntriesEntered KolPerformanceEntry[]  @relation("KolPerformanceEntryEnteredBy")
+  kolPerformanceEntriesUpdated KolPerformanceEntry[]  @relation("KolPerformanceEntryUpdatedBy")
+  kolProductShipmentsUpdated   KolProductShipment[]   @relation("KolProductShipmentUpdatedBy")
+  promotionCampaignsEntered    PromotionCampaign[]    @relation("PromotionCampaignEnteredBy")
+  promotionCampaignsUpdated    PromotionCampaign[]    @relation("PromotionCampaignUpdatedBy")
+  audienceInsightsEntered      AudienceInsight[]      @relation("AudienceInsightEnteredBy")
+  audienceInsightsUpdated      AudienceInsight[]      @relation("AudienceInsightUpdatedBy")
+  auditLogChanges              AuditLog[]             @relation("AuditLogChangedBy")
+  notificationDeliveries       NotificationDelivery[]
+
+  @@map("users")
+}

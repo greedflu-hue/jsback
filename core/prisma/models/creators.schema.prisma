@@ -1,0 +1,169 @@
+// Source: schema.dbml `creators` + `creator_brand_campaigns` +
+// `kol_performance_entries` + `kol_product_shipments` + related enums.
+
+enum KolEntryType {
+  paid
+  barter
+  affiliate_creator
+
+  @@map("kol_entry_type")
+}
+
+enum ShipmentStatus {
+  booked
+  shipped
+
+  @@map("shipment_status")
+}
+
+enum ShippedBy {
+  us
+  mycloud
+
+  @@map("shipped_by")
+}
+
+// The central identity = KOL, per schema.dbml. Not brand-scoped. 1 row =
+// "1 person working through 1 platform" (not a full profile mirror).
+// tier is computed live from followerCount, never stored.
+model Creator {
+  id            Int       @id @default(autoincrement())
+  accountName   String    @map("account_name")
+  platform      String
+  followerCount Int?      @map("follower_count")
+  note          String?
+  isActive      Boolean   @default(true) @map("is_active")
+  createdAt     DateTime? @map("created_at") @db.Timestamptz(6)
+
+  brandCampaigns        CreatorBrandCampaign[]
+  affiliateLiveSessions AffiliateLiveSession[]
+
+  @@unique([accountName, platform])
+  @@map("creators")
+}
+
+// Join table creator <-> brand. picUserId/picName = Person In Charge (not
+// who picked the KOL) — nullable on purpose (EQQ's source file has no PIC
+// column at all).
+model CreatorBrandCampaign {
+  id        BigInt    @id @default(autoincrement())
+  creatorId Int       @map("creator_id")
+  brandId   Int       @map("brand_id")
+  picUserId String?   @map("pic_user_id") @db.Uuid
+  picName   String?   @map("pic_name")
+  isActive  Boolean   @default(true) @map("is_active")
+  linkedAt  DateTime? @map("linked_at") @db.Timestamptz(6)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict)
+  brand   Brand   @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  pic     User?   @relation("CreatorBrandCampaignPic", fields: [picUserId], references: [id], onDelete: Restrict)
+
+  performanceEntries KolPerformanceEntry[]
+  productShipments   KolProductShipment[]
+
+  @@unique([creatorId, brandId])
+  @@map("creator_brand_campaigns")
+}
+
+// Every field fills independently; round_status is just a label, not a
+// gate on the others. CPV/rate metrics computed live (see schema.dbml
+// note). Deliberately excluded from MTD rollups to avoid double-counting
+// daily_sales_entries.
+model KolPerformanceEntry {
+  id                    BigInt         @id @default(autoincrement())
+  campaignId            BigInt         @map("campaign_id")
+  // Nullable for the same reason content_posts.post_link is: a KOL who's
+  // "Confirmed" but hasn't posted yet has no period_post to derive a
+  // month from (confirmed on EQQ — 100 rows — and CLM — 2 rows — both
+  // brands with no month-block label at all in their sheet, relying
+  // entirely on period_post as the fallback) — importing it as unknown
+  // still beats dropping the row until it happens to post.
+  periodMonth           DateTime?      @map("period_month") @db.Date
+  entryType             KolEntryType   @map("entry_type")
+  // Only meaningful (and only used to match a row across daily
+  // re-imports) while periodMonth is still unknown — same pattern as
+  // content_posts.sourceFile/sourceRow.
+  sourceFile            String?        @map("source_file")
+  sourceRow             Int?           @map("source_row")
+  // Stored verbatim from the sheet — brands use different vocabularies
+  // for this (RDL/Laka each have their own extra values beyond the
+  // originally-assumed 5), so this is intentionally free text rather
+  // than an enum that would force-fit or silently drop what doesn't match.
+  roundStatus           String?        @map("round_status")
+  rateCard              Decimal?       @map("rate_card")
+  periodPost            DateTime?      @map("period_post") @db.Date
+  periodCode            String?        @map("period_code")
+  commissionPct         Decimal?       @map("commission_pct")
+  commissionAmount      Decimal?       @map("commission_amount")
+  adsCost               Decimal?       @map("ads_cost")
+  postLink              String?        @map("post_link")
+  hasAds                Boolean        @default(false) @map("has_ads")
+  gencode               String?
+  impressions           BigInt?
+  reach                 BigInt?
+  // EQQ/Laka report one combined "Engagement" total instead of separate
+  // likes/comments/shares/saves — brands that DO break it out (RDL/BOH/
+  // CLM) have no "Engagement" column at all, so this is never a sum of
+  // the fields below; it's the other brands' own raw number, kept
+  // separate rather than forced into one of likes/comments/shares/saves.
+  engagement            BigInt?
+  likes                 Int?
+  comments              Int?
+  shares                Int?
+  saves                 Int?
+  productWriteOffCost   Decimal?       @map("product_write_off_cost")
+  gmv                   Decimal?
+  bestSellingSku        String?        @map("best_selling_sku")
+  bestSellingSkuRevenue Decimal?       @map("best_selling_sku_revenue")
+  enteredBy             String?        @map("entered_by") @db.Uuid
+  createdAt             DateTime?      @map("created_at") @db.Timestamptz(6)
+  updatedBy             String?        @map("updated_by") @db.Uuid
+  updatedAt             DateTime?      @map("updated_at") @db.Timestamptz(6)
+  isDeleted             Boolean        @default(false) @map("is_deleted")
+
+  campaign  CreatorBrandCampaign @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  enterer   User?                @relation("KolPerformanceEntryEnteredBy", fields: [enteredBy], references: [id], onDelete: Restrict)
+  updater   User?                @relation("KolPerformanceEntryUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+  shipments KolProductShipment[]
+
+  // Same NULLS NOT DISTINCT + partial WHERE is_deleted=false caveat as
+  // daily_sales_entries — hand-edit the generated migration.
+  @@unique([campaignId, periodMonth, entryType])
+  @@map("kol_performance_entries")
+}
+
+// Address lives here, not on Creator — a creator can ship to a different
+// address each round (moved house, uses a studio, etc.), so it's mutable
+// per-shipment data, not a fixed identity attribute.
+model KolProductShipment {
+  id             BigInt         @id @default(autoincrement())
+  campaignId     BigInt         @map("campaign_id")
+  performanceId  BigInt?        @map("performance_id")
+  sku            String?
+  productName    String?        @map("product_name")
+  qty            Int?
+  productCost    Decimal?       @map("product_cost")
+  shipStatus     ShipmentStatus @map("ship_status")
+  shipBy         ShippedBy?     @map("ship_by")
+  trackingNo     String?        @map("tracking_no")
+  recipientName  String?        @map("recipient_name")
+  recipientPhone String?        @map("recipient_phone")
+  address        String?
+  briefLink      String?        @map("brief_link")
+  shippedAt      DateTime?      @map("shipped_at") @db.Timestamptz(6)
+  createdAt      DateTime?      @map("created_at") @db.Timestamptz(6)
+  updatedBy      String?        @map("updated_by") @db.Uuid
+  updatedAt      DateTime?      @map("updated_at") @db.Timestamptz(6)
+  isDeleted      Boolean        @default(false) @map("is_deleted")
+
+  campaign    CreatorBrandCampaign @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  performance KolPerformanceEntry? @relation(fields: [performanceId], references: [id], onDelete: SetNull)
+  updater     User?                @relation("KolProductShipmentUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  // One shipment row per performance entry — the importer upserts against
+  // this. Partial (WHERE is_deleted = false AND performance_id IS NOT NULL)
+  // like kol_performance_entries/daily_sales_entries — a plain @@unique
+  // can't express that, so the generated migration is hand-edited.
+  @@unique([performanceId])
+  @@map("kol_product_shipments")
+}

@@ -1,0 +1,6 @@
+ALTER TABLE kalodata_tracked_creators ADD COLUMN resolved_range TEXT, ADD COLUMN published_run_id UUID;
+CREATE TABLE kalodata_settings (id INTEGER PRIMARY KEY DEFAULT 1, date_range TEXT NOT NULL DEFAULT 'last7Day', revision INTEGER NOT NULL DEFAULT 0, active_run_id UUID, published_run_id UUID);
+INSERT INTO kalodata_settings (id) VALUES (1);
+CREATE TABLE kalodata_sync_runs (id UUID PRIMARY KEY, daily_key TEXT UNIQUE, kind TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'running', date_range TEXT NOT NULL, resolved_range TEXT NOT NULL, revision INTEGER NOT NULL, total INTEGER NOT NULL, succeeded INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, error TEXT, started_at TIMESTAMPTZ NOT NULL DEFAULT now(), finished_at TIMESTAMPTZ);
+CREATE TABLE kalodata_sync_items (run_id UUID NOT NULL REFERENCES kalodata_sync_runs(id) ON DELETE CASCADE, creator_id UUID NOT NULL, tiktok_id TEXT NOT NULL, revision INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', data JSONB, fetched_at TIMESTAMPTZ, PRIMARY KEY(run_id, creator_id));
+CREATE TABLE kalodata_avatars (creator_id UUID PRIMARY KEY REFERENCES kalodata_tracked_creators(id) ON DELETE CASCADE, bytes BYTEA NOT NULL, mime_type TEXT NOT NULL, etag TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL);
