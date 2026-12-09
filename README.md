@@ -48,6 +48,18 @@ Celery worker + beat), register its OAuth2 `Application` (see
 `AUTH_INTERNAL_SECRET` at it, then start `core/`. A RabbitMQ broker also
 needs to be reachable at `auth/`'s `CELERY_BROKER_URL` before then.
 
+## Hosted deployment
+
+The backend can run on Railway with PostgreSQL hosted by Supabase. Use the
+Supabase **Session Pooler** connection string (IPv4) with `sslmode=require`.
+Keep application tables out of Supabase's exposed `public` API schema:
+create `jsw_auth` and `jsw_core` schemas, set `auth/`'s
+`DATABASE_SCHEMA=jsw_auth`, and add `schema=jsw_core` to `core/`'s
+`DATABASE_URL`. Run the app services and RabbitMQ on Railway; the auth
+service also needs a Celery worker and beat process. Configure production
+frontend origins, OAuth redirect URI, and secrets in Railway variables,
+never in source control.
+
 ## Design docs referenced from comments
 
 Code comments cite three design documents that are **not in this repo**:

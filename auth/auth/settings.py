@@ -63,6 +63,10 @@ DATABASES = {
         'PASSWORD': os.getenv('DATABASE_PASSWORD', ''),
         'HOST': os.getenv('DATABASE_HOST', 'localhost'),
         'PORT': os.getenv('DATABASE_PORT', 5432),
+        'OPTIONS': {
+            'sslmode': os.getenv('DATABASE_SSLMODE', 'prefer'),
+            'options': f'-c search_path={os.getenv("DATABASE_SCHEMA", "public")}',
+        },
     }
 }
 
@@ -137,8 +141,12 @@ COOKIES_SAMESITE = os.getenv('COOKIES_SAMESITE', 'Lax')
 # reads it as PEM text, not a path) — core/'s JwtVerifyGuard verifies
 # against the matching JWKS oauth2_provider serves under auth/o/.
 OIDC_KEY_PATH = os.getenv('OIDC_KEY_PATH', str(BASE_DIR / 'oidc.key'))
-with open(OIDC_KEY_PATH) as _f:
-    _OIDC_RSA_PRIVATE_KEY = _f.read()
+_OIDC_RSA_PRIVATE_KEY = os.getenv('OIDC_RSA_PRIVATE_KEY')
+if _OIDC_RSA_PRIVATE_KEY is None:
+    with open(OIDC_KEY_PATH) as _f:
+        _OIDC_RSA_PRIVATE_KEY = _f.read()
+else:
+    _OIDC_RSA_PRIVATE_KEY = _OIDC_RSA_PRIVATE_KEY.replace('\\n', '\n')
 
 # Pinned rather than derived per-request (oauth2_provider's default) so
 # core/'s AUTH_JWT_ISSUER has one stable value to check against regardless

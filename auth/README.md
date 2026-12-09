@@ -56,6 +56,12 @@ uv run python manage.py seed   # prints a one-time password, see root README's B
 uv run python manage.py runserver
 ```
 
+For hosted deployments, `OIDC_RSA_PRIVATE_KEY` can hold the private key
+PEM as a secret environment variable instead of mounting `oidc.key`.
+Literal `\n` sequences are expanded, so a single-line secret value is also
+supported. Keep this value stable across deployments so existing tokens
+remain verifiable.
+
 Every `User` save (register, activate, any `/auth/admin/` edit) also needs
 a worker + beat process running to actually leave this service — see
 Events below — and OAuth2 tokens need the same beat process to ever get
