@@ -42,6 +42,37 @@ needs touching:
   and rejects the request outright if the caller's origin isn't listed
   here, regardless of how the cookies are configured.
 
+### Railway / cross-site HTTPS deployments
+
+Configure these variables on the auth service:
+
+```dotenv
+TRUST_PROXY_HTTPS=True
+CSRF_TRUSTED_ORIGINS=https://auth.example.com,https://frontend.example.com
+CORS_ALLOWED_ORIGINS=https://frontend.example.com
+SESSION_COOKIE_DOMAIN=
+SESSION_COOKIE_SECURE=True
+CSRF_COOKIE_SECURE=True
+SESSION_COOKIE_SAMESITE=None
+CSRF_COOKIE_SAMESITE=None
+COOKIES_SECURE=True
+COOKIES_SAMESITE=None
+OIDC_ISS_ENDPOINT=https://auth.example.com
+```
+
+Use the real origins (scheme and hostname, no path); include each allowed
+preview origin explicitly. Keep `SESSION_COOKIE_DOMAIN` explicitly empty
+for host-only cookies: removing the variable restores the local `localhost`
+default. `None` above is the literal SameSite string, not an unset variable.
+Enable `TRUST_PROXY_HTTPS` only when the ingress proxy overwrites
+`X-Forwarded-Proto`; it makes Django recognize the original HTTPS request
+without disabling CSRF checks. The issuer must still match core's
+`AUTH_JWT_ISSUER`.
+
+After deploying code/config changes, clear stale auth cookies and reload the
+login form before submitting it again. Browsers may still block cross-site
+cookies; same-site custom frontend/auth domains are more reliable.
+
 ## Setup
 
 ```bash

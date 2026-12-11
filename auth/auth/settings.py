@@ -116,19 +116,22 @@ CORS_ALLOWED_ORIGINS = [
 CORS_ALLOW_CREDENTIALS = os.getenv('CORS_ALLOW_CREDENTIALS', 'True') == 'True'
 
 # CSRF trusted origins settings
-CSRF_TRUSTED_ORIGINS = os.getenv('CSRF_TRUSTED_ORIGINS', 'http://localhost:5175').split(",")
+CSRF_TRUSTED_ORIGINS = [
+    o.strip() for o in os.getenv('CSRF_TRUSTED_ORIGINS', 'http://localhost:5175').split(',') if o.strip()
+]
 
-# 'Lax' (not 'None') on purpose: SameSite is a *site* (registrable
-# domain) check, not an *origin* one — port doesn't count, so
-# `localhost:5175` and `localhost:8000` are same-site and a Lax cookie
-# still rides both the /authorize redirect and the fetch()-with-
-# credentials calls oauth-client.ts makes. Real (non-localhost)
-# deployments across genuinely different domains need 'None' + Secure
-# instead — override via env there. SESSION_COOKIE_DOMAIN='localhost'
-# is what makes the cross-port sharing work at all in dev.
-SESSION_COOKIE_DOMAIN = os.getenv('SESSION_COOKIE_DOMAIN', 'localhost')
+# Localhost ports are same-site; cross-site HTTPS clients need None + Secure.
+SESSION_COOKIE_DOMAIN = os.getenv('SESSION_COOKIE_DOMAIN', 'localhost').strip() or None
 SESSION_COOKIE_SECURE = os.getenv('SESSION_COOKIE_SECURE', 'True') == 'True'
+SESSION_COOKIE_SAMESITE = os.getenv('SESSION_COOKIE_SAMESITE', 'Lax')
+CSRF_COOKIE_SECURE = os.getenv('CSRF_COOKIE_SECURE', 'False') == 'True'
+CSRF_COOKIE_SAMESITE = os.getenv('CSRF_COOKIE_SAMESITE', 'Lax')
 
+# Enable only behind a trusted proxy that overwrites X-Forwarded-Proto.
+SECURE_PROXY_SSL_HEADER = (
+    ('HTTP_X_FORWARDED_PROTO', 'https')
+    if os.getenv('TRUST_PROXY_HTTPS', 'False') == 'True' else None
+)
 
 # For the refresh_token cookie specifically (token_view.py) — kept as its
 # own settings rather than reusing SESSION_COOKIE_*, same as the old
