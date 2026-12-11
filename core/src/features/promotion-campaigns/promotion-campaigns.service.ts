@@ -159,6 +159,9 @@ export class PromotionCampaignsService {
         qty: dto.qty,
         details: dto.details,
         enteredBy: userId,
+        // Also stamp updatedBy so "Updated By" shows who saved it from the
+        // start, matching the importer, rather than "—" until a first edit.
+        updatedBy: userId,
         createdAt: new Date(),
       },
       include: {
