@@ -73,6 +73,27 @@ After deploying code/config changes, clear stale auth cookies and reload the
 login form before submitting it again. Browsers may still block cross-site
 cookies; same-site custom frontend/auth domains are more reliable.
 
+### Diagnosing production login errors
+
+Keep `DEBUG=False` in production. HTTP 500 request errors and their
+tracebacks are written to stderr, visible in Railway's auth service
+**Deploy Logs**, while clients receive the generic error page. Existing
+Django logging is retained; the additional handler only runs when debug
+is disabled and does not dump request headers or form data.
+
+After deploying this code, reload the login form to get a fresh CSRF token,
+reproduce the error once, and inspect the logs at that timestamp. Redact
+credentials, database connection details, and personal data from any
+exception messages before sharing them.
+
+The Docker image starts Gunicorn; it does not run database migrations.
+Configure the auth service's Railway **Pre-deploy Command** as
+`python manage.py migrate --noinput` before first use and when deploying
+new migrations. Verify `DATABASE_*` references point to the intended auth
+database/schema. Do not reset the database or run seed repeatedly to
+diagnose a login error. A successful JWKS response does not verify the
+database or admin login.
+
 ## Setup
 
 ```bash

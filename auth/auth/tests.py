@@ -1,6 +1,9 @@
 import os
 import runpy
+import subprocess
+import sys
 from pathlib import Path
+from textwrap import dedent
 from unittest.mock import patch
 
 from django.http import HttpResponse
@@ -13,6 +16,47 @@ class HostedSettingsTests(SimpleTestCase):
         with patch.dict(os.environ, {'OIDC_RSA_PRIVATE_KEY': 'test-only', **environment}, clear=True):
             with patch('dotenv.load_dotenv'):
                 return runpy.run_path(str(Path(__file__).with_name('settings.py')))
+
+    def test_production_request_errors_reach_stderr_without_exposing_request_data(self):
+        result = subprocess.run(
+            [sys.executable, '-c', dedent("""
+                import django
+                django.setup()
+
+                from django.test import Client, override_settings
+                from django.urls import path
+
+                def failing_view(request):
+                    raise RuntimeError('hosted logging probe')
+
+                urlpatterns = [path('probe-error/', failing_view)]
+                with override_settings(ROOT_URLCONF=__name__, DEBUG=False):
+                    response = Client(raise_request_exception=False).post(
+                        '/probe-error/',
+                        {'password': 'private-body-marker'},
+                        HTTP_AUTHORIZATION='Bearer private-header-marker',
+                    )
+                    assert response.status_code == 500
+                    assert b'hosted logging probe' not in response.content
+            """)],
+            cwd=Path(__file__).resolve().parent.parent,
+            env={
+                **os.environ,
+                'DJANGO_SETTINGS_MODULE': 'auth.settings',
+                'DEBUG': 'False',
+                'SECRET_KEY': 'test-only',
+                'OIDC_RSA_PRIVATE_KEY': 'test-only',
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Internal Server Error: /probe-error/', result.stderr)
+        self.assertIn('Traceback (most recent call last)', result.stderr)
+        self.assertEqual(result.stderr.count('RuntimeError: hosted logging probe'), 1)
+        self.assertNotIn('private-body-marker', result.stderr)
+        self.assertNotIn('private-header-marker', result.stderr)
 
     def test_hosted_cookie_overrides(self):
         config = self.load_settings(
